@@ -20,9 +20,6 @@
 
 #include "rpmsg_internal.h"
 
-struct class *rpmsg_class;
-EXPORT_SYMBOL(rpmsg_class);
-
 /**
  * rpmsg_create_channel() - create a new rpmsg channel
  * using its name and address info.
@@ -330,62 +327,6 @@ int rpmsg_trysend_offchannel(struct rpmsg_endpoint *ept, u32 src, u32 dst,
 }
 EXPORT_SYMBOL(rpmsg_trysend_offchannel);
 
-/**
- * rpmsg_get_signals() - get the signals for this endpoint
- * @ept:	the rpmsg endpoint
- *
- * Returns signal bits on success and an appropriate error value on failure.
- */
-int rpmsg_get_signals(struct rpmsg_endpoint *ept)
-{
-	if (WARN_ON(!ept))
-		return -EINVAL;
-	if (!ept->ops->get_signals)
-		return -ENXIO;
-
-	return ept->ops->get_signals(ept);
-}
-EXPORT_SYMBOL(rpmsg_get_signals);
-
-/**
- * rpmsg_set_signals() - set the remote signals for this endpoint
- * @ept:	the rpmsg endpoint
- * @set:	set mask for signals
- * @clear:	clear mask for signals
- *
- * Returns 0 on success and an appropriate error value on failure.
- */
-int rpmsg_set_signals(struct rpmsg_endpoint *ept, u32 set, u32 clear)
-{
-	if (WARN_ON(!ept))
-		return -EINVAL;
-	if (!ept->ops->set_signals)
-		return -ENXIO;
-
-	return ept->ops->set_signals(ept, set, clear);
-}
-EXPORT_SYMBOL(rpmsg_set_signals);
-
-/**
- * rpmsg_rx_done() - release resources related to @data from a @rx_cb
- * @ept:	the rpmsg endpoint
- * @data:	payload from a message
- *
- * Returns 0 on success and an appropriate error value on failure.
- */
-int rpmsg_rx_done(struct rpmsg_endpoint *ept, void *data)
-{
-	if (WARN_ON(!ept))
-		return -EINVAL;
-	if (!ept->ops->rx_done)
-		return -ENXIO;
-	if (!ept->rx_done)
-		return -EINVAL;
-
-	return ept->ops->rx_done(ept, data);
-}
-EXPORT_SYMBOL(rpmsg_rx_done);
-
 /*
  * match a rpmsg channel with a channel info struct.
  * this is used to make sure we're not creating rpmsg devices for channels
@@ -574,10 +515,6 @@ static int rpmsg_dev_probe(struct device *dev)
 
 		rpdev->ept = ept;
 		rpdev->src = ept->addr;
-
-		if (rpdrv->signals)
-			ept->sig_cb = rpdrv->signals;
-
 	}
 
 	err = rpdrv->probe(rpdev);
@@ -652,7 +589,7 @@ int rpmsg_register_device_override(struct rpmsg_device *rpdev,
 
 	device_initialize(dev);
 	if (driver_override) {
-		ret = driver_set_override(dev, (const char **)&rpdev->driver_override,
+		ret = driver_set_override(dev, &rpdev->driver_override,
 					  driver_override,
 					  strlen(driver_override));
 		if (ret) {
@@ -733,17 +670,10 @@ static int __init rpmsg_init(void)
 {
 	int ret;
 
-	rpmsg_class = class_create(THIS_MODULE, "rpmsg");
-	if (IS_ERR(rpmsg_class)) {
-		pr_err("failed to create rpmsg class\n");
-		return PTR_ERR(rpmsg_class);
-	}
-
 	ret = bus_register(&rpmsg_bus);
-	if (ret) {
+	if (ret)
 		pr_err("failed to register rpmsg bus: %d\n", ret);
-		class_destroy(rpmsg_class);
-	}
+
 	return ret;
 }
 postcore_initcall(rpmsg_init);
@@ -751,7 +681,6 @@ postcore_initcall(rpmsg_init);
 static void __exit rpmsg_fini(void)
 {
 	bus_unregister(&rpmsg_bus);
-	class_destroy(rpmsg_class);
 }
 module_exit(rpmsg_fini);
 

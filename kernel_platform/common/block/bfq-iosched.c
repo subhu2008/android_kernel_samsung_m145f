@@ -132,7 +132,6 @@
 #include "blk-mq-tag.h"
 #include "blk-mq-sched.h"
 #include "bfq-iosched.h"
-#include "blk-stat.h"
 #include "blk-wbt.h"
 
 #define BFQ_BFQQ_FNS(name)						\
@@ -7053,8 +7052,6 @@ static int bfq_init_queue(struct request_queue *q, struct elevator_type *e)
 	bfq_init_entity(&bfqd->oom_bfqq.entity, bfqd->root_group);
 
 	wbt_disable_default(q);
-	blk_stat_enable_accounting(q);
-
 	return 0;
 
 out_free:

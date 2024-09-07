@@ -15,6 +15,10 @@ TRACE_DEFINE_ENUM(NODE);
 TRACE_DEFINE_ENUM(DATA);
 TRACE_DEFINE_ENUM(META);
 TRACE_DEFINE_ENUM(META_FLUSH);
+TRACE_DEFINE_ENUM(INMEM);
+TRACE_DEFINE_ENUM(INMEM_DROP);
+TRACE_DEFINE_ENUM(INMEM_INVALIDATE);
+TRACE_DEFINE_ENUM(INMEM_REVOKE);
 TRACE_DEFINE_ENUM(IPU);
 TRACE_DEFINE_ENUM(OPU);
 TRACE_DEFINE_ENUM(HOT);
@@ -55,6 +59,10 @@ TRACE_DEFINE_ENUM(CP_RESIZE);
 		{ DATA,		"DATA" },				\
 		{ META,		"META" },				\
 		{ META_FLUSH,	"META_FLUSH" },				\
+		{ INMEM,	"INMEM" },				\
+		{ INMEM_DROP,	"INMEM_DROP" },				\
+		{ INMEM_INVALIDATE,	"INMEM_INVALIDATE" },		\
+		{ INMEM_REVOKE,	"INMEM_REVOKE" },			\
 		{ IPU,		"IN-PLACE" },				\
 		{ OPU,		"OUT-OF-PLACE" })
 
@@ -322,7 +330,7 @@ TRACE_EVENT(f2fs_unlink_enter,
 		__field(ino_t,	ino)
 		__field(loff_t,	size)
 		__field(blkcnt_t, blocks)
-		__string(name,  dentry->d_name.name)
+		__field(const char *,	name)
 	),
 
 	TP_fast_assign(
@@ -330,7 +338,7 @@ TRACE_EVENT(f2fs_unlink_enter,
 		__entry->ino	= dir->i_ino;
 		__entry->size	= dir->i_size;
 		__entry->blocks	= dir->i_blocks;
-		__assign_str(name, dentry->d_name.name);
+		__entry->name	= dentry->d_name.name;
 	),
 
 	TP_printk("dev = (%d,%d), dir ino = %lu, i_size = %lld, "
@@ -338,7 +346,7 @@ TRACE_EVENT(f2fs_unlink_enter,
 		show_dev_ino(__entry),
 		__entry->size,
 		(unsigned long long)__entry->blocks,
-		__get_str(name))
+		__entry->name)
 );
 
 DEFINE_EVENT(f2fs__inode_exit, f2fs_unlink_exit,
@@ -928,39 +936,30 @@ TRACE_EVENT(f2fs_fallocate,
 
 TRACE_EVENT(f2fs_direct_IO_enter,
 
-	TP_PROTO(struct inode *inode, struct kiocb *iocb, long len, int rw),
+	TP_PROTO(struct inode *inode, loff_t offset, unsigned long len, int rw),
 
-	TP_ARGS(inode, iocb, len, rw),
+	TP_ARGS(inode, offset, len, rw),
 
 	TP_STRUCT__entry(
 		__field(dev_t,	dev)
 		__field(ino_t,	ino)
-		__field(loff_t,	ki_pos)
-		__field(int,	ki_flags)
-		__field(u16,	ki_hint)
-		__field(u16,	ki_ioprio)
+		__field(loff_t,	pos)
 		__field(unsigned long,	len)
 		__field(int,	rw)
 	),
 
 	TP_fast_assign(
-		__entry->dev		= inode->i_sb->s_dev;
-		__entry->ino		= inode->i_ino;
-		__entry->ki_pos		= iocb->ki_pos;
-		__entry->ki_flags	= iocb->ki_flags;
-		__entry->ki_hint	= iocb->ki_hint;
-		__entry->ki_ioprio	= iocb->ki_ioprio;
-		__entry->len		= len;
-		__entry->rw		= rw;
+		__entry->dev	= inode->i_sb->s_dev;
+		__entry->ino	= inode->i_ino;
+		__entry->pos	= offset;
+		__entry->len	= len;
+		__entry->rw	= rw;
 	),
 
-	TP_printk("dev = (%d,%d), ino = %lu pos = %lld len = %lu ki_flags = %x ki_hint = %x ki_ioprio = %x rw = %d",
+	TP_printk("dev = (%d,%d), ino = %lu pos = %lld len = %lu rw = %d",
 		show_dev_ino(__entry),
-		__entry->ki_pos,
+		__entry->pos,
 		__entry->len,
-		__entry->ki_flags,
-		__entry->ki_hint,
-		__entry->ki_ioprio,
 		__entry->rw)
 );
 
@@ -1288,41 +1287,18 @@ DEFINE_EVENT(f2fs__page, f2fs_vm_page_mkwrite,
 	TP_ARGS(page, type)
 );
 
-TRACE_EVENT(f2fs_replace_atomic_write_block,
+DEFINE_EVENT(f2fs__page, f2fs_register_inmem_page,
 
-	TP_PROTO(struct inode *inode, struct inode *cow_inode, pgoff_t index,
-			block_t old_addr, block_t new_addr, bool recovery),
+	TP_PROTO(struct page *page, int type),
 
-	TP_ARGS(inode, cow_inode, index, old_addr, new_addr, recovery),
+	TP_ARGS(page, type)
+);
 
-	TP_STRUCT__entry(
-		__field(dev_t,	dev)
-		__field(ino_t,	ino)
-		__field(ino_t,	cow_ino)
-		__field(pgoff_t, index)
-		__field(block_t, old_addr)
-		__field(block_t, new_addr)
-		__field(bool, recovery)
-	),
+DEFINE_EVENT(f2fs__page, f2fs_commit_inmem_page,
 
-	TP_fast_assign(
-		__entry->dev		= inode->i_sb->s_dev;
-		__entry->ino		= inode->i_ino;
-		__entry->cow_ino	= cow_inode->i_ino;
-		__entry->index		= index;
-		__entry->old_addr	= old_addr;
-		__entry->new_addr	= new_addr;
-		__entry->recovery	= recovery;
-	),
+	TP_PROTO(struct page *page, int type),
 
-	TP_printk("dev = (%d,%d), ino = %lu, cow_ino = %lu, index = %lu, "
-			"old_addr = 0x%llx, new_addr = 0x%llx, recovery = %d",
-		show_dev_ino(__entry),
-		__entry->cow_ino,
-		(unsigned long)__entry->index,
-		(unsigned long long)__entry->old_addr,
-		(unsigned long long)__entry->new_addr,
-		__entry->recovery)
+	TP_ARGS(page, type)
 );
 
 TRACE_EVENT(f2fs_filemap_fault,
@@ -1443,26 +1419,26 @@ TRACE_EVENT(f2fs_readpages,
 
 TRACE_EVENT(f2fs_write_checkpoint,
 
-	TP_PROTO(struct super_block *sb, int reason, const char *msg),
+	TP_PROTO(struct super_block *sb, int reason, char *msg),
 
 	TP_ARGS(sb, reason, msg),
 
 	TP_STRUCT__entry(
 		__field(dev_t,	dev)
 		__field(int,	reason)
-		__string(dest_msg, msg)
+		__field(char *,	msg)
 	),
 
 	TP_fast_assign(
 		__entry->dev		= sb->s_dev;
 		__entry->reason		= reason;
-		__assign_str(dest_msg, msg);
+		__entry->msg		= msg;
 	),
 
 	TP_printk("dev = (%d,%d), checkpoint for %s, state = %s",
 		show_dev(__entry->dev),
 		show_cpreason(__entry->reason),
-		__get_str(dest_msg))
+		__entry->msg)
 );
 
 DECLARE_EVENT_CLASS(f2fs_discard,
@@ -2087,100 +2063,6 @@ TRACE_EVENT(f2fs_fiemap,
 		__entry->len,
 		__entry->flags,
 		__entry->ret)
-);
-
-DECLARE_EVENT_CLASS(f2fs__rw_start,
-
-	TP_PROTO(struct inode *inode, loff_t offset, int bytes,
-			pid_t pid, char *pathname, char *command),
-
-	TP_ARGS(inode, offset, bytes, pid, pathname, command),
-
-	TP_STRUCT__entry(
-		__string(pathbuf, pathname)
-		__field(loff_t, offset)
-		__field(int, bytes)
-		__field(loff_t, i_size)
-		__string(cmdline, command)
-		__field(pid_t, pid)
-		__field(ino_t, ino)
-	),
-
-	TP_fast_assign(
-		/*
-		 * Replace the spaces in filenames and cmdlines
-		 * because this screws up the tooling that parses
-		 * the traces.
-		 */
-		__assign_str(pathbuf, pathname);
-		(void)strreplace(__get_str(pathbuf), ' ', '_');
-		__entry->offset = offset;
-		__entry->bytes = bytes;
-		__entry->i_size = i_size_read(inode);
-		__assign_str(cmdline, command);
-		(void)strreplace(__get_str(cmdline), ' ', '_');
-		__entry->pid = pid;
-		__entry->ino = inode->i_ino;
-	),
-
-	TP_printk("entry_name %s, offset %llu, bytes %d, cmdline %s,"
-		" pid %d, i_size %llu, ino %lu",
-		__get_str(pathbuf), __entry->offset, __entry->bytes,
-		__get_str(cmdline), __entry->pid, __entry->i_size,
-		(unsigned long) __entry->ino)
-);
-
-DECLARE_EVENT_CLASS(f2fs__rw_end,
-
-	TP_PROTO(struct inode *inode, loff_t offset, int bytes),
-
-	TP_ARGS(inode, offset, bytes),
-
-	TP_STRUCT__entry(
-		__field(ino_t,	ino)
-		__field(loff_t,	offset)
-		__field(int,	bytes)
-	),
-
-	TP_fast_assign(
-		__entry->ino		= inode->i_ino;
-		__entry->offset		= offset;
-		__entry->bytes		= bytes;
-	),
-
-	TP_printk("ino %lu, offset %llu, bytes %d",
-		(unsigned long) __entry->ino,
-		__entry->offset, __entry->bytes)
-);
-
-DEFINE_EVENT(f2fs__rw_start, f2fs_dataread_start,
-
-	TP_PROTO(struct inode *inode, loff_t offset, int bytes,
-		pid_t pid, char *pathname, char *command),
-
-	TP_ARGS(inode, offset, bytes, pid, pathname, command)
-);
-
-DEFINE_EVENT(f2fs__rw_end, f2fs_dataread_end,
-
-	TP_PROTO(struct inode *inode, loff_t offset, int bytes),
-
-	TP_ARGS(inode, offset, bytes)
-);
-
-DEFINE_EVENT(f2fs__rw_start, f2fs_datawrite_start,
-
-	TP_PROTO(struct inode *inode, loff_t offset, int bytes,
-		pid_t pid, char *pathname, char *command),
-
-	TP_ARGS(inode, offset, bytes, pid, pathname, command)
-);
-
-DEFINE_EVENT(f2fs__rw_end, f2fs_datawrite_end,
-
-	TP_PROTO(struct inode *inode, loff_t offset, int bytes),
-
-	TP_ARGS(inode, offset, bytes)
 );
 
 #endif /* _TRACE_F2FS_H */

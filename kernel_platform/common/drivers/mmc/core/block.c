@@ -49,8 +49,6 @@
 
 #include <linux/uaccess.h>
 
-#include <trace/hooks/mmc.h>
-
 #include "queue.h"
 #include "block.h"
 #include "core.h"
@@ -1040,10 +1038,8 @@ static int mmc_blk_reset(struct mmc_blk_data *md, struct mmc_host *host,
 	 * in that case.
 	 */
 	main_md->part_curr = err ? MMC_BLK_PART_INVALID : main_md->part_type;
-	if (err) {
-		trace_android_vh_mmc_blk_reset(host, err);
+	if (err)
 		return err;
-	}
 	/* Ensure we switch back to the correct partition */
 	if (mmc_blk_part_switch(host->card, md->part_type))
 		/*
@@ -1545,7 +1541,7 @@ void mmc_blk_cqe_recovery(struct mmc_queue *mq)
 	pr_debug("%s: CQE recovery start\n", mmc_hostname(host));
 
 	err = mmc_cqe_recovery(host);
-	if (err || host->cqe_recovery_reset_always)
+	if (err)
 		mmc_blk_reset(mq->blkdata, host, MMC_BLK_CQE_RECOVERY);
 	mmc_blk_reset_success(mq->blkdata, MMC_BLK_CQE_RECOVERY);
 
@@ -1904,7 +1900,6 @@ static void mmc_blk_mq_rw_recovery(struct mmc_queue *mq, struct request *req)
 	    err && mmc_blk_reset(md, card->host, type)) {
 		pr_err("%s: recovery failed!\n", req->rq_disk->disk_name);
 		mqrq->retries = MMC_NO_RETRIES;
-		trace_android_vh_mmc_blk_mq_rw_recovery(card);
 		return;
 	}
 

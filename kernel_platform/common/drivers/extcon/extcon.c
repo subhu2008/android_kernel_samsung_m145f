@@ -167,16 +167,6 @@ static const struct __extcon_info {
 		.id = EXTCON_DISP_HMD,
 		.name = "HMD",
 	},
-	[EXTCON_DISP_CVBS] = {
-		.type = EXTCON_TYPE_DISP,
-		.id = EXTCON_DISP_CVBS,
-		.name = "CVBS",
-	},
-	[EXTCON_DISP_EDP] = {
-		.type = EXTCON_TYPE_DISP,
-		.id = EXTCON_DISP_EDP,
-		.name = "EDP",
-	},
 
 	/* Miscellaneous external connector */
 	[EXTCON_DOCK] = {
@@ -504,7 +494,7 @@ EXPORT_SYMBOL_GPL(extcon_sync);
  *
  * Returns 0 if success or error number if fail.
  */
-int extcon_get_state(struct extcon_dev *edev, unsigned int id)
+int extcon_get_state(struct extcon_dev *edev, const unsigned int id)
 {
 	int index, state;
 	unsigned long flags;

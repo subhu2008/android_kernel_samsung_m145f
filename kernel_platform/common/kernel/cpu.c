@@ -35,7 +35,6 @@
 #include <linux/percpu-rwsem.h>
 #include <linux/cpuset.h>
 #include <linux/random.h>
-#include <uapi/linux/sched/types.h>
 
 #include <trace/events/power.h>
 #define CREATE_TRACE_POINTS
@@ -1345,25 +1344,6 @@ void cpuhp_online_idle(enum cpuhp_state state)
 	complete_ap_thread(st, true);
 }
 
-static int switch_to_rt_policy(void)
-{
-	struct sched_param param = { .sched_priority = MAX_RT_PRIO - 1 };
-	unsigned int policy = current->policy;
-
-	if (policy == SCHED_NORMAL)
-		/* Switch to SCHED_FIFO from SCHED_NORMAL. */
-		return sched_setscheduler_nocheck(current, SCHED_FIFO, &param);
-	else
-		return 1;
-}
-
-static int switch_to_fair_policy(void)
-{
-	struct sched_param param = { .sched_priority = 0 };
-
-	return sched_setscheduler_nocheck(current, SCHED_NORMAL, &param);
-}
-
 /* Requires cpu_add_remove_lock to be held */
 static int _cpu_up(unsigned int cpu, int tasks_frozen, enum cpuhp_state target)
 {
@@ -1428,7 +1408,6 @@ out:
 static int cpu_up(unsigned int cpu, enum cpuhp_state target)
 {
 	int err = 0;
-	int switch_err;
 
 	if (!cpu_possible(cpu)) {
 		pr_err("can't online cpu %d because it is not configured as may-hotadd at boot time\n",
@@ -1439,21 +1418,9 @@ static int cpu_up(unsigned int cpu, enum cpuhp_state target)
 		return -EINVAL;
 	}
 
-	/*
-	 * CPU hotplug operations consists of many steps and each step
-	 * calls a callback of core kernel subsystem. CPU hotplug-in
-	 * operation may get preempted by other CFS tasks and whole
-	 * operation of cpu hotplug in CPU gets delayed. Switch the
-	 * current task to SCHED_FIFO from SCHED_NORMAL, so that
-	 * hotplug in operation may complete quickly in heavy loaded
-	 * conditions and new CPU will start handle the workload.
-	 */
-
-	switch_err = switch_to_rt_policy();
-
 	err = try_online_node(cpu_to_node(cpu));
 	if (err)
-		goto switch_out;
+		return err;
 
 	cpu_maps_update_begin();
 
@@ -1469,14 +1436,6 @@ static int cpu_up(unsigned int cpu, enum cpuhp_state target)
 	err = _cpu_up(cpu, 0, target);
 out:
 	cpu_maps_update_done();
-switch_out:
-	if (!switch_err) {
-		switch_err = switch_to_fair_policy();
-		if (switch_err)
-			pr_err("Hotplug policy switch err=%d Task %s pid=%d\n",
-				switch_err, current->comm, current->pid);
-	}
-
 	return err;
 }
 
@@ -1704,30 +1663,6 @@ core_initcall(cpu_hotplug_pm_sync_init);
 
 int __boot_cpu_id;
 
-/* Horrific hacks because we can't add more to cpuhp_hp_states. */
-static int random_and_perf_prepare_fusion(unsigned int cpu)
-{
-	int (*fn)(unsigned int cpu);
-	fn = perf_event_init_cpu;
-	if (fn)
-		fn(cpu);
-	fn = random_prepare_cpu;
-	if (fn)
-		fn(cpu);
-	return 0;
-}
-static int random_and_workqueue_online_fusion(unsigned int cpu)
-{
-	int (*fn)(unsigned int cpu);
-	fn = workqueue_online_cpu;
-	if (fn)
-		fn(cpu);
-	fn = random_online_cpu;
-	if (fn)
-		fn(cpu);
-	return 0;
-}
-
 #endif /* CONFIG_SMP */
 
 /* Boot processor state steps */
@@ -1746,8 +1681,13 @@ static struct cpuhp_step cpuhp_hp_states[] = {
 	},
 	[CPUHP_PERF_PREPARE] = {
 		.name			= "perf:prepare",
-		.startup.single		= random_and_perf_prepare_fusion,
+		.startup.single		= perf_event_init_cpu,
 		.teardown.single	= perf_event_exit_cpu,
+	},
+	[CPUHP_RANDOM_PREPARE] = {
+		.name			= "random:prepare",
+		.startup.single		= random_prepare_cpu,
+		.teardown.single	= NULL,
 	},
 	[CPUHP_WORKQUEUE_PREP] = {
 		.name			= "workqueue:prepare",
@@ -1757,7 +1697,7 @@ static struct cpuhp_step cpuhp_hp_states[] = {
 	[CPUHP_HRTIMERS_PREPARE] = {
 		.name			= "hrtimers:prepare",
 		.startup.single		= hrtimers_prepare_cpu,
-		.teardown.single	= hrtimers_dead_cpu,
+		.teardown.single	= NULL,
 	},
 	[CPUHP_SMPCFD_PREPARE] = {
 		.name			= "smpcfd:prepare",
@@ -1824,6 +1764,12 @@ static struct cpuhp_step cpuhp_hp_states[] = {
 		.startup.single		= NULL,
 		.teardown.single	= smpcfd_dying_cpu,
 	},
+	[CPUHP_AP_HRTIMERS_DYING] = {
+		.name			= "hrtimers:dying",
+		.startup.single		= NULL,
+		.teardown.single	= hrtimers_cpu_dying,
+	},
+
 	/* Entry state on starting. Interrupts enabled from here on. Transient
 	 * state for synchronsization */
 	[CPUHP_AP_ONLINE] = {
@@ -1869,8 +1815,13 @@ static struct cpuhp_step cpuhp_hp_states[] = {
 	},
 	[CPUHP_AP_WORKQUEUE_ONLINE] = {
 		.name			= "workqueue:online",
-		.startup.single		= random_and_workqueue_online_fusion,
+		.startup.single		= workqueue_online_cpu,
 		.teardown.single	= workqueue_offline_cpu,
+	},
+	[CPUHP_AP_RANDOM_ONLINE] = {
+		.name			= "random:online",
+		.startup.single		= random_online_cpu,
+		.teardown.single	= NULL,
 	},
 	[CPUHP_AP_RCUTREE_ONLINE] = {
 		.name			= "RCU/tree:online",

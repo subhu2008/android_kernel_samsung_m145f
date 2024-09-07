@@ -74,11 +74,6 @@
 #include "internal.h"
 
 #include <trace/events/sched.h>
-#ifndef __GENKSYMS__
-#include <trace/hooks/sched.h>
-#endif
-
-EXPORT_TRACEPOINT_SYMBOL_GPL(task_rename);
 
 static int bprm_creds_from_file(struct linux_binprm *bprm);
 
@@ -290,7 +285,6 @@ err:
 	mmap_write_unlock(mm);
 err_free:
 	bprm->vma = NULL;
-	VM_BUG_ON(vma->vm_file);
 	vm_area_free(vma);
 	return err;
 }
@@ -764,7 +758,6 @@ int setup_arg_pages(struct linux_binprm *bprm,
 	unsigned long stack_size;
 	unsigned long stack_expand;
 	unsigned long rlim_stack;
-	struct mmu_gather tlb;
 
 #ifdef CONFIG_STACK_GROWSUP
 	/* Limit stack size */
@@ -819,11 +812,8 @@ int setup_arg_pages(struct linux_binprm *bprm,
 	vm_flags |= mm->def_flags;
 	vm_flags |= VM_STACK_INCOMPLETE_SETUP;
 
-	tlb_gather_mmu(&tlb, mm);
-	ret = mprotect_fixup(&tlb, vma, &prev, vma->vm_start, vma->vm_end,
+	ret = mprotect_fixup(vma, &prev, vma->vm_start, vma->vm_end,
 			vm_flags);
-	tlb_finish_mmu(&tlb);
-
 	if (ret)
 		goto out_unlock;
 	BUG_ON(prev != vma);
@@ -1037,10 +1027,8 @@ static int exec_mmap(struct mm_struct *mm)
 	if (IS_ENABLED(CONFIG_ARCH_WANT_IRQS_OFF_ACTIVATE_MM))
 		local_irq_enable();
 	tsk->mm->vmacache_seqnum = 0;
-	lru_gen_add_mm(mm);
 	vmacache_flush(tsk);
 	task_unlock(tsk);
-	lru_gen_use_mm(mm);
 	if (old_mm) {
 		mmap_read_unlock(old_mm);
 		BUG_ON(active_mm != old_mm);
@@ -1246,7 +1234,6 @@ void __set_task_comm(struct task_struct *tsk, const char *buf, bool exec)
 	strlcpy(tsk->comm, buf, sizeof(tsk->comm));
 	task_unlock(tsk);
 	perf_event_comm(tsk, exec);
-	trace_android_rvh_set_task_comm(tsk, exec);
 }
 
 /*

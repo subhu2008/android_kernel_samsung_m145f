@@ -44,17 +44,12 @@
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/block.h>
-#undef CREATE_TRACE_POINTS
-#include <trace/hooks/block.h>
 
 #include "blk.h"
 #include "blk-mq.h"
 #include "blk-mq-sched.h"
 #include "blk-pm.h"
-#ifndef __GENKSYMS__
 #include "blk-rq-qos.h"
-#endif
-#include "blk-ioprio.h"
 
 struct dentry *blk_debugfs_root;
 
@@ -64,12 +59,6 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(block_bio_complete);
 EXPORT_TRACEPOINT_SYMBOL_GPL(block_split);
 EXPORT_TRACEPOINT_SYMBOL_GPL(block_unplug);
 EXPORT_TRACEPOINT_SYMBOL_GPL(block_rq_insert);
-EXPORT_TRACEPOINT_SYMBOL_GPL(block_bio_queue);
-EXPORT_TRACEPOINT_SYMBOL_GPL(block_getrq);
-EXPORT_TRACEPOINT_SYMBOL_GPL(block_rq_issue);
-EXPORT_TRACEPOINT_SYMBOL_GPL(block_rq_merge);
-EXPORT_TRACEPOINT_SYMBOL_GPL(block_rq_requeue);
-EXPORT_TRACEPOINT_SYMBOL_GPL(block_rq_complete);
 
 DEFINE_IDA(blk_queue_ida);
 
@@ -1040,14 +1029,6 @@ blk_qc_t submit_bio_noacct(struct bio *bio)
 }
 EXPORT_SYMBOL(submit_bio_noacct);
 
-static void bio_set_ioprio(struct bio *bio)
-{
-	/* Nobody set ioprio so far? Initialize it based on task's nice value */
-	if (IOPRIO_PRIO_CLASS(bio->bi_ioprio) == IOPRIO_CLASS_NONE)
-		bio->bi_ioprio = get_current_ioprio();
-	blkcg_set_ioprio(bio);
-}
-
 /**
  * submit_bio - submit a bio to the block device layer for I/O
  * @bio: The &struct bio which describes the I/O
@@ -1086,8 +1067,6 @@ blk_qc_t submit_bio(struct bio *bio)
 			count_vm_events(PGPGIN, count);
 		}
 	}
-
-	bio_set_ioprio(bio);
 
 	/*
 	 * If we're reading data that is part of the userspace workingset, count
@@ -1273,7 +1252,6 @@ void blk_account_io_done(struct request *req, u64 now)
 	 * normal IO on queueing nor completion.  Accounting the
 	 * containing request is enough.
 	 */
-	trace_android_vh_blk_account_io_done(req);
 	if (req->part && blk_do_io_stat(req) &&
 	    !(req->rq_flags & RQF_FLUSH_SEQ)) {
 		const int sgrp = op_stat_group(req_op(req));

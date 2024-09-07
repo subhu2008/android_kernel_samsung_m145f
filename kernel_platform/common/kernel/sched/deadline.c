@@ -18,7 +18,6 @@
 #include "sched.h"
 #include "pelt.h"
 #include <linux/cpuset.h>
-#include <trace/hooks/sched.h>
 
 struct dl_bandwidth def_dl_bandwidth;
 
@@ -1267,8 +1266,8 @@ static void update_curr_dl(struct rq *rq)
 		return;
 	}
 
-	schedstat_set(curr->se.statistics.exec_max,
-		      max(curr->se.statistics.exec_max, delta_exec));
+	schedstat_set(curr->stats.exec_max,
+		      max(curr->stats.exec_max, delta_exec));
 
 	curr->se.sum_exec_runtime += delta_exec;
 	account_group_exec_runtime(curr, delta_exec);
@@ -1678,12 +1677,6 @@ select_task_rq_dl(struct task_struct *p, int cpu, int flags)
 	struct task_struct *curr;
 	bool select_rq;
 	struct rq *rq;
-	int target_cpu = -1;
-
-	trace_android_rvh_select_task_rq_dl(p, cpu, flags & 0xF,
-						flags, &target_cpu);
-	if (target_cpu >= 0)
-		return target_cpu;
 
 	if (!(flags & WF_TTWU))
 		goto out;

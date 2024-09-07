@@ -1273,7 +1273,7 @@ static void ndisc_router_discovery(struct sk_buff *skb)
 	}
 
 	lifetime = ntohs(ra_msg->icmph.icmp6_rt_lifetime);
-	if (lifetime != 0 && lifetime < ACCEPT_RA_MIN_LFT(in6_dev->cnf)) {
+	if (lifetime != 0 && lifetime < in6_dev->cnf.accept_ra_min_lft) {
 		ND_PRINTK(2, info,
 			  "RA: router lifetime (%ds) is too short: %s\n",
 			  lifetime, skb->dev->name);
@@ -1463,7 +1463,7 @@ skip_linkparms:
 			    !in6_dev->cnf.accept_ra_defrtr)
 				continue;
 			if (ri->lifetime != 0 &&
-			    ntohl(ri->lifetime) < ACCEPT_RA_MIN_LFT(in6_dev->cnf))
+			    ntohl(ri->lifetime) < in6_dev->cnf.accept_ra_min_lft)
 				continue;
 			if (ri->prefix_len < in6_dev->cnf.accept_ra_rt_info_min_plen)
 				continue;

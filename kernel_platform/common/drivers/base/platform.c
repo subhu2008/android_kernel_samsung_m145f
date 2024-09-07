@@ -1272,7 +1272,7 @@ static ssize_t driver_override_store(struct device *dev,
 	struct platform_device *pdev = to_platform_device(dev);
 	int ret;
 
-	ret = driver_set_override(dev, (const char **)&pdev->driver_override, buf, count);
+	ret = driver_set_override(dev, &pdev->driver_override, buf, count);
 	if (ret)
 		return ret;
 
@@ -1407,7 +1407,9 @@ static void platform_remove(struct device *_dev)
 	struct platform_driver *drv = to_platform_driver(_dev->driver);
 	struct platform_device *dev = to_platform_device(_dev);
 
-	if (drv->remove) {
+	if (drv->remove_new) {
+		drv->remove_new(dev);
+	} else if (drv->remove) {
 		int ret = drv->remove(dev);
 
 		if (ret)

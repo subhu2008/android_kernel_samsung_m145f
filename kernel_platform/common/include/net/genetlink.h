@@ -3,7 +3,6 @@
 #define __NET_GENERIC_NETLINK_H
 
 #include <linux/genetlink.h>
-#include <linux/android_kabi.h>
 #include <net/netlink.h>
 #include <net/net_namespace.h>
 
@@ -13,10 +12,12 @@
  * struct genl_multicast_group - generic netlink multicast group
  * @name: name of the multicast group, names are per-family
  * @flags: GENL_* flags (%GENL_ADMIN_PERM or %GENL_UNS_ADMIN_PERM)
+ * @cap_sys_admin: whether %CAP_SYS_ADMIN is required for binding
  */
 struct genl_multicast_group {
 	char			name[GENL_NAMSIZ];
 	u8			flags;
+	u8			cap_sys_admin:1;
 };
 
 struct genl_ops;
@@ -70,8 +71,6 @@ struct genl_family {
 	const struct genl_small_ops *small_ops;
 	const struct genl_multicast_group *mcgrps;
 	struct module		*module;
-
-	ANDROID_KABI_RESERVE(1);
 };
 
 /**
@@ -163,8 +162,6 @@ struct genl_ops {
 	u8			internal_flags;
 	u8			flags;
 	u8			validate;
-
-	ANDROID_KABI_RESERVE(1);
 };
 
 /**

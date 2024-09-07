@@ -34,7 +34,6 @@
 #include <linux/bitfield.h>
 #include <linux/uaccess.h>
 #include <asm/byteorder.h>
-#include <trace/hooks/usb.h>
 
 #include "hub.h"
 #include "otg_productlist.h"
@@ -2567,11 +2566,6 @@ int usb_new_device(struct usb_device *udev)
 	dev_dbg(&udev->dev, "udev %d, busnum %d, minor = %d\n",
 			udev->devnum, udev->bus->busnum,
 			(((udev->bus->busnum-1) * 128) + (udev->devnum-1)));
-
-	trace_android_vh_usb_new_device_added(udev, &err);
-	if (err)
-		goto fail;
-
 	/* export the usbdev device-node for libusb */
 	udev->dev.devt = MKDEV(USB_DEVICE_MAJOR,
 			(((udev->bus->busnum-1) * 128) + (udev->devnum-1)));
@@ -3107,48 +3101,6 @@ done:
 		up_read(&ehci_cf_port_reset_rwsem);
 
 	return status;
-}
-
-/*
- * hub_port_stop_enumerate - stop USB enumeration or ignore port events
- * @hub: target hub
- * @port1: port num of the port
- * @retries: port retries number of hub_port_init()
- *
- * Return:
- *    true: ignore port actions/events or give up connection attempts.
- *    false: keep original behavior.
- *
- * This function will be based on retries to check whether the port which is
- * marked with early_stop attribute would stop enumeration or ignore events.
- *
- * Note:
- * This function didn't change anything if early_stop is not set, and it will
- * prevent all connection attempts when early_stop is set and the attempts of
- * the port are more than 1.
- */
-static bool hub_port_stop_enumerate(struct usb_hub *hub, int port1, int retries)
-{
-	struct usb_port *port_dev = hub->ports[port1 - 1];
-
-	if (port_dev->early_stop) {
-		if (port_dev->ignore_event)
-			return true;
-
-		/*
-		 * We want unsuccessful attempts to fail quickly.
-		 * Since some devices may need one failure during
-		 * port initialization, we allow two tries but no
-		 * more.
-		 */
-		if (retries < 2)
-			return false;
-
-		port_dev->ignore_event = 1;
-	} else
-		port_dev->ignore_event = 0;
-
-	return port_dev->ignore_event;
 }
 
 /* Check if a port is power on */
@@ -4971,11 +4923,6 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 	do_new_scheme = use_new_scheme(udev, retry_counter, port_dev);
 
 	for (retries = 0; retries < GET_DESCRIPTOR_TRIES; (++retries, msleep(100))) {
-		if (hub_port_stop_enumerate(hub, port1, retries)) {
-			retval = -ENODEV;
-			break;
-		}
-
 		if (do_new_scheme) {
 			retval = hub_enable_device(udev);
 			if (retval < 0) {
@@ -5401,11 +5348,6 @@ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
 	status = 0;
 
 	for (i = 0; i < PORT_INIT_TRIES; i++) {
-		if (hub_port_stop_enumerate(hub, port1, i)) {
-			status = -ENODEV;
-			break;
-		}
-
 		usb_lock_port(port_dev);
 		mutex_lock(hcd->address0_mutex);
 		retry_locked = true;
@@ -5771,10 +5713,6 @@ static void port_event(struct usb_hub *hub, int port1)
 	if (!pm_runtime_active(&port_dev->dev))
 		return;
 
-	/* skip port actions if ignore_event and early_stop are true */
-	if (port_dev->ignore_event && port_dev->early_stop)
-		return;
-
 	if (hub_handle_remote_wakeup(hub, port1, portstatus, portchange))
 		connect_change = 1;
 
@@ -6097,10 +6035,6 @@ static int usb_reset_and_verify_device(struct usb_device *udev)
 	mutex_lock(hcd->address0_mutex);
 
 	for (i = 0; i < PORT_INIT_TRIES; ++i) {
-		if (hub_port_stop_enumerate(parent_hub, port1, i)) {
-			ret = -ENODEV;
-			break;
-		}
 
 		/* ep0 maxpacket size may change; let the HCD know about it.
 		 * Other endpoints will be handled by re-enumeration. */
@@ -6213,6 +6147,11 @@ re_enumerate_no_bos:
  * the reset is over (using their post_reset method).
  *
  * Return: The same as for usb_reset_and_verify_device().
+ * However, if a reset is already in progress (for instance, if a
+ * driver doesn't have pre_reset() or post_reset() callbacks, and while
+ * being unbound or re-bound during the ongoing reset its disconnect()
+ * or probe() routine tries to perform a second, nested reset), the
+ * routine returns -EINPROGRESS.
  *
  * Note:
  * The caller must own the device lock.  For example, it's safe to use
@@ -6245,6 +6184,10 @@ int usb_reset_device(struct usb_device *udev)
 		dev_dbg(&udev->dev, "%s for root hub!\n", __func__);
 		return -EISDIR;
 	}
+
+	if (udev->reset_in_progress)
+		return -EINPROGRESS;
+	udev->reset_in_progress = 1;
 
 	port_dev = hub->ports[udev->portnum - 1];
 
@@ -6310,6 +6253,7 @@ int usb_reset_device(struct usb_device *udev)
 
 	usb_autosuspend_device(udev);
 	memalloc_noio_restore(noio_flag);
+	udev->reset_in_progress = 0;
 	return ret;
 }
 EXPORT_SYMBOL_GPL(usb_reset_device);

@@ -56,11 +56,6 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/migrate.h>
 
-#undef CREATE_TRACE_POINTS
-#ifndef __GENKSYMS__
-#include <trace/hooks/mm.h>
-#endif
-
 #include "internal.h"
 
 int isolate_movable_page(struct page *page, isolate_mode_t mode)
@@ -111,7 +106,7 @@ int isolate_movable_page(struct page *page, isolate_mode_t mode)
 
 	/* Driver shouldn't use PG_isolated bit of page->flags */
 	WARN_ON_ONCE(PageIsolated(page));
-	SetPageIsolated(page);
+	__SetPageIsolated(page);
 	unlock_page(page);
 
 	return 0;
@@ -130,7 +125,7 @@ static void putback_movable_page(struct page *page)
 
 	mapping = page_mapping(page);
 	mapping->a_ops->putback_page(page);
-	ClearPageIsolated(page);
+	__ClearPageIsolated(page);
 }
 
 /*
@@ -163,7 +158,7 @@ void putback_movable_pages(struct list_head *l)
 			if (PageMovable(page))
 				putback_movable_page(page);
 			else
-				ClearPageIsolated(page);
+				__ClearPageIsolated(page);
 			unlock_page(page);
 			put_page(page);
 		} else {
@@ -173,7 +168,6 @@ void putback_movable_pages(struct list_head *l)
 		}
 	}
 }
-EXPORT_SYMBOL_GPL(putback_movable_pages);
 
 /*
  * Restore a potential migration pte to a working pte entry
@@ -281,14 +275,10 @@ void remove_migration_ptes(struct page *old, struct page *new, bool locked)
 		.arg = old,
 	};
 
-	trace_android_vh_set_page_migrating(new);
-
 	if (locked)
 		rmap_walk_locked(new, &rwc);
 	else
 		rmap_walk(new, &rwc);
-
-	trace_android_vh_clear_page_migrating(new);
 }
 
 /*
@@ -575,7 +565,6 @@ void migrate_page_states(struct page *newpage, struct page *page)
 		SetPageChecked(newpage);
 	if (PageMappedToDisk(page))
 		SetPageMappedToDisk(newpage);
-	trace_android_vh_look_around_migrate_page(page, newpage);
 
 	/* Move dirty on pages not done by migrate_page_move_mapping() */
 	if (PageDirty(page))
@@ -930,7 +919,7 @@ static int move_to_new_page(struct page *newpage, struct page *page,
 		VM_BUG_ON_PAGE(!PageIsolated(page), page);
 		if (!PageMovable(page)) {
 			rc = MIGRATEPAGE_SUCCESS;
-			ClearPageIsolated(page);
+			__ClearPageIsolated(page);
 			goto out;
 		}
 
@@ -952,7 +941,7 @@ static int move_to_new_page(struct page *newpage, struct page *page,
 			 * We clear PG_movable under page_lock so any compactor
 			 * cannot try to migrate this page.
 			 */
-			ClearPageIsolated(page);
+			__ClearPageIsolated(page);
 		}
 
 		/*
@@ -1216,7 +1205,7 @@ static int unmap_and_move(new_page_t get_new_page,
 		if (unlikely(__PageMovable(page))) {
 			lock_page(page);
 			if (!PageMovable(page))
-				ClearPageIsolated(page);
+				__ClearPageIsolated(page);
 			unlock_page(page);
 		}
 		goto out;
@@ -1619,7 +1608,6 @@ out:
 
 	return rc;
 }
-EXPORT_SYMBOL_GPL(migrate_pages);
 
 struct page *alloc_migration_target(struct page *page, unsigned long private)
 {

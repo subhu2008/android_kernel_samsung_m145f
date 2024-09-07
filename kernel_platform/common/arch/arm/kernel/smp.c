@@ -51,10 +51,6 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/ipi.h>
 
-EXPORT_TRACEPOINT_SYMBOL_GPL(ipi_raise);
-EXPORT_TRACEPOINT_SYMBOL_GPL(ipi_entry);
-EXPORT_TRACEPOINT_SYMBOL_GPL(ipi_exit);
-
 /*
  * as from 2.5, kernels no longer have an init_tasks structure
  * so we need some other way of telling a new secondary core
@@ -731,12 +727,7 @@ void __init set_smp_ipi_range(int ipi_base, int n)
 		WARN_ON(err);
 
 		ipi_desc[i] = irq_to_desc(ipi_base + i);
-
-		if (i != IPI_RESCHEDULE)
-			irq_set_status_flags(ipi_base + i, IRQ_HIDDEN);
-		else
-			/* The recheduling IPI is special... */
-			irq_set_status_flags(ipi_base + i, IRQ_HIDDEN|IRQ_RAW);
+		irq_set_status_flags(ipi_base + i, IRQ_HIDDEN);
 	}
 
 	ipi_irq_base = ipi_base;

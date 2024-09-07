@@ -158,10 +158,6 @@ struct binder_work {
 		BINDER_WORK_DEAD_BINDER,
 		BINDER_WORK_DEAD_BINDER_AND_CLEAR,
 		BINDER_WORK_CLEAR_DEATH_NOTIFICATION,
-#ifndef __GENKSYMS__
-		BINDER_WORK_FROZEN_BINDER,
-		BINDER_WORK_CLEAR_FREEZE_NOTIFICATION,
-#endif
 	} type;
 };
 
@@ -219,13 +215,10 @@ struct binder_error {
  *                        and by @lock)
  * @has_async_transaction: async transaction to node in progress
  *                        (protected by @lock)
- * @sched_policy:         minimum scheduling policy for node
- *                        (invariant after initialized)
  * @accept_fds:           file descriptor operations supported for node
  *                        (invariant after initialized)
  * @min_priority:         minimum scheduling priority
  *                        (invariant after initialized)
- * @inherit_rt:           inherit RT scheduling policy from caller
  * @txn_security_ctx:     require sender's security context
  *                        (invariant after initialized)
  * @async_todo:           list of async work items
@@ -263,8 +256,6 @@ struct binder_node {
 		/*
 		 * invariant after initialization
 		 */
-		u8 sched_policy:2;
-		u8 inherit_rt:1;
 		u8 accept_fds:1;
 		u8 txn_security_ctx:1;
 		u8 min_priority;
@@ -281,14 +272,6 @@ struct binder_ref_death {
 	 */
 	struct binder_work work;
 	binder_uintptr_t cookie;
-};
-
-struct binder_ref_freeze {
-	struct binder_work work;
-	binder_uintptr_t cookie;
-	bool is_frozen:1;
-	bool sent:1;
-	bool resend:1;
 };
 
 /**
@@ -323,8 +306,6 @@ struct binder_ref_data {
  *               @node indicates the node must be freed
  * @death:       pointer to death notification (ref_death) if requested
  *               (protected by @node->lock)
- * @freeze:      pointer to freeze notification (ref_freeze) if requested
- *               (protected by @node->lock)
  *
  * Structure to track references from procA to target node (on procB). This
  * structure is unsafe to access without holding @proc->outer_lock.
@@ -341,29 +322,6 @@ struct binder_ref {
 	struct binder_proc *proc;
 	struct binder_node *node;
 	struct binder_ref_death *death;
-	struct binder_ref_freeze *freeze;
-};
-
-/**
- * struct binder_priority - scheduler policy and priority
- * @sched_policy            scheduler policy
- * @prio                    [100..139] for SCHED_NORMAL, [0..99] for FIFO/RT
- *
- * The binder driver supports inheriting the following scheduler policies:
- * SCHED_NORMAL
- * SCHED_BATCH
- * SCHED_FIFO
- * SCHED_RR
- */
-struct binder_priority {
-	unsigned int sched_policy;
-	int prio;
-};
-
-enum binder_prio_state {
-	BINDER_PRIO_SET,	/* desired priority set */
-	BINDER_PRIO_PENDING,	/* initiated a saved priority restore */
-	BINDER_PRIO_ABORT,	/* abort the pending priority restore */
 };
 
 /**
@@ -462,11 +420,11 @@ struct binder_proc {
 	struct list_head todo;
 	struct binder_stats stats;
 	struct list_head delivered_death;
-	int max_threads;
+	u32 max_threads;
 	int requested_threads;
 	int requested_threads_started;
 	int tmp_ref;
-	struct binder_priority default_priority;
+	long default_priority;
 	struct dentry *debugfs_entry;
 	struct binder_alloc alloc;
 	struct binder_context *context;
@@ -475,23 +433,6 @@ struct binder_proc {
 	struct dentry *binderfs_entry;
 	bool oneway_spam_detection_enabled;
 };
-
-/**
- * struct binder_proc_wrap - wrapper to preserve KMI in binder_proc
- * @proc:                    binder_proc being wrapped
- * @delivered_freeze:        list of delivered freeze notification
- *                           (protected by @inner_lock)
- */
-struct binder_proc_wrap {
-	struct binder_proc proc;
-	struct list_head delivered_freeze;
-};
-
-static inline
-struct binder_proc_wrap *proc_wrapper(struct binder_proc *proc)
-{
-	return container_of(proc, struct binder_proc_wrap, proc);
-}
 
 /**
  * struct binder_thread - binder thread bookkeeping
@@ -526,13 +467,6 @@ struct binder_proc_wrap *proc_wrapper(struct binder_proc *proc)
  * @is_dead:              thread is dead and awaiting free
  *                        when outstanding transactions are cleaned up
  *                        (protected by @proc->inner_lock)
- * @task:                 struct task_struct for this thread
- * @prio_lock:            protects thread priority fields
- * @prio_next:            saved priority to be restored next
- *                        (protected by @prio_lock)
- * @prio_state:           state of the priority restore process as
- *                        defined by enum binder_prio_state
- *                        (protected by @prio_lock)
  *
  * Bookkeeping structure for binder threads.
  */
@@ -552,10 +486,6 @@ struct binder_thread {
 	struct binder_stats stats;
 	atomic_t tmp_ref;
 	bool is_dead;
-	struct task_struct *task;
-	spinlock_t prio_lock;
-	struct binder_priority prio_next;
-	enum binder_prio_state prio_state;
 };
 
 /**
@@ -589,10 +519,8 @@ struct binder_transaction {
 	struct binder_buffer *buffer;
 	unsigned int    code;
 	unsigned int    flags;
-	struct binder_priority priority;
-	struct binder_priority saved_priority;
-	bool set_priority_called;
-	bool is_nested;
+	long    priority;
+	long    saved_priority;
 	kuid_t  sender_euid;
 	struct list_head fd_fixups;
 	binder_uintptr_t security_ctx;
@@ -603,7 +531,6 @@ struct binder_transaction {
 	 * during thread teardown
 	 */
 	spinlock_t lock;
-	ANDROID_VENDOR_DATA(1);
 };
 
 /**
