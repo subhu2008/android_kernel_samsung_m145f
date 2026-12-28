@@ -468,6 +468,7 @@ if [ -n "${ANDROID_PRODUCT_OUT}" ] && [ -n "${ANDROID_BUILD_TOP}" ]; then
     cd ${ROOT_DIR}
     set -x
     OUT_DIR=${ANDROID_EXT_MODULES_OUT} \
+    EXT_MODULES="" \
     KERNEL_KIT=${ANDROID_KERNEL_OUT} \
     ./build/build_module.sh
     set +x

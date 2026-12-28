@@ -21,7 +21,7 @@ if [ "$USE_CCACHE" = "1" ]; then
     export CCACHE_SLOPPINESS="${CCACHE_SLOPPINESS:-time_macros}"
     export CCACHE_COMPRESS="${CCACHE_COMPRESS:-true}"
     export CCACHE_COMPRESSLEVEL="${CCACHE_COMPRESSLEVEL:-6}"
-    export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-2G}"
+    export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-4G}"
     # Keep ccache available inside the restricted hermetic toolchain PATH.
     export ADDITIONAL_HOST_TOOLS="${ADDITIONAL_HOST_TOOLS:-} ccache"
 
