@@ -12,8 +12,17 @@ KERNEL_SRC ?= /lib/modules/$(shell uname -r)/build
 M ?= $(shell pwd)
 
 ifeq ($(WLAN_ROOT),)
+ifneq ($(ANDROID_BUILD_TOP),)
+# Kbuild prepends relative path from output dir to ANDROID_BUILD_TOP.
+WLAN_ROOT_REL := $(shell python3 -c "import os.path; print(os.path.relpath('$(CURDIR)', '$(ANDROID_BUILD_TOP)'))")
+KBUILD_OPTIONS := WLAN_ROOT=$(WLAN_ROOT_REL)
+KBUILD_OPTIONS += WLAN_COMMON_ROOT=cmn
+KBUILD_OPTIONS += WLAN_COMMON_INC=$(WLAN_ROOT_REL)/cmn
+KBUILD_OPTIONS += WLAN_FW_API=$(WLAN_ROOT_REL)/../fw-api
+else
 # WLAN_ROOT must contain an absolute path (i.e. not a relative path)
 KBUILD_OPTIONS := WLAN_ROOT=$(shell cd $(KERNEL_SRC); readlink -e $(M))
+endif
 
 # MODNAME should be qca_cld3_wlan for helium based platform
 ifeq (qca_cld3, $(WLAN_CHIPSET))
