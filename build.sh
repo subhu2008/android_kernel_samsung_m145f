@@ -95,9 +95,6 @@ export OUT_DIR=${ANDROID_BUILD_TOP}/out/msm-${CHIPSET_NAME}-${CHIPSET_NAME}-${TA
 # for Lcd(techpack) driver build
 export KBUILD_EXTRA_SYMBOLS="${ANDROID_BUILD_TOP}/out/vendor/qcom/opensource/mmrm-driver/Module.symvers"
 
-# for Audio(techpack) driver build
-export MODNAME=audio_dlkm
-
 # Run menuconfig only if you want to.
 # It's better to use MAKE_MENUCONFIG=0 when everything is already properly enabled, disabled, or configured.
 export MAKE_MENUCONFIG=0
@@ -149,7 +146,6 @@ export EXT_MODULES="../vendor/qcom/opensource/mmrm-driver
      ../vendor/qcom/opensource/datarmnet-ext/wlan
      ../vendor/qcom/opensource/wlan/platform
      ../vendor/qcom/opensource/wlan/qcacld-3.0/.wlan
-     ../vendor/qcom/opensource/eva-kernel
      ../vendor/qcom/opensource/bt-kernel"
 
 #3. build kernel
