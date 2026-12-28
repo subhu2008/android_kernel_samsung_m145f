@@ -992,6 +992,10 @@ if [[ -z "${SKIP_EXT_MODULES}" ]] && [[ -n "${EXT_MODULES}" ]]; then
     # instead set M to an absolute path, then object (i.e. .o and .ko) files
     # are stored in the module source directory which is not what we want.
     EXT_MOD_REL=$(rel_path ${ROOT_DIR}/${EXT_MOD} ${KERNEL_DIR})
+    EXT_MOD_DIR="${EXT_MOD}"
+    while [[ "${EXT_MOD_DIR}" == ../* ]]; do
+      EXT_MOD_DIR="${EXT_MOD_DIR#../}"
+    done
     # The output directory must exist before we invoke make. Otherwise, the
     # build system behaves horribly wrong.
     mkdir -p ${OUT_DIR}/${EXT_MOD_REL}
@@ -1001,7 +1005,7 @@ if [[ -z "${SKIP_EXT_MODULES}" ]] && [[ -n "${EXT_MODULES}" ]]; then
     make -C ${EXT_MOD} M=${EXT_MOD_REL} KERNEL_SRC=${ROOT_DIR}/${KERNEL_DIR}  \
                        O=${OUT_DIR} ${TOOL_ARGS} ${MODULE_STRIP_FLAG}         \
                        INSTALL_MOD_PATH=${MODULES_STAGING_DIR}                \
-                       INSTALL_MOD_DIR="extra/${EXT_MOD}"                     \
+                       INSTALL_MOD_DIR="extra/${EXT_MOD_DIR}"                 \
                        INSTALL_HDR_PATH="${KERNEL_UAPI_HEADERS_DIR}/usr"      \
                        "${MAKE_ARGS[@]}" modules_install
     set +x

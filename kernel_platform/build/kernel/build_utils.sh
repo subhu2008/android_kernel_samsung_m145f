@@ -179,12 +179,16 @@ function create_modules_staging() {
       #   2) Within a given external module, load in order defined by
       #      modules.order.
       for EXT_MOD in ${EXT_MODULES}; do
-        # Since we set INSTALL_MOD_DIR=extra/${EXTMOD}, we can directly use the
-        # modules.order.* file at that path instead of tring to figure out the
-        # full name of the modules.order file. This is complicated because we
-        # set M=... to a relative path which can't easily be calculated here
+        EXT_MOD_DIR="${EXT_MOD}"
+        while [[ "${EXT_MOD_DIR}" == ../* ]]; do
+          EXT_MOD_DIR="${EXT_MOD_DIR#../}"
+        done
+        # Since we set INSTALL_MOD_DIR=extra/${EXT_MOD_DIR}, we can directly use
+        # the modules.order.* file at that path instead of tring to figure out
+        # the full name of the modules.order file. This is complicated because
+        # we set M=... to a relative path which can't easily be calculated here
         # when using kleaf due to sandboxing.
-        modules_order_file=$(ls ${dest_dir}/extra/${EXT_MOD}/modules.order.*)
+        modules_order_file=$(ls ${dest_dir}/extra/${EXT_MOD_DIR}/modules.order.*)
         if [[ -f "${modules_order_file}" ]]; then
           cat ${modules_order_file} >> ${dest_dir}/modules.order
         else
