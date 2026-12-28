@@ -127,6 +127,31 @@ export BUILD_OPTIONS=(
     LTO="thin"
 )
 
+# Wrap up external modules under EXT_MODULES
+export EXT_MODULES="../vendor/qcom/opensource/mmrm-driver
+     ../vendor/qcom/opensource/mm-drivers/msm_ext_display
+     ../vendor/qcom/opensource/mm-drivers/sync_fence
+     ../vendor/qcom/opensource/mm-drivers/hw_fence
+     ../vendor/qcom/opensource/securemsm-kernel
+     ../vendor/qcom/opensource/display-drivers/msm
+     ../vendor/qcom/opensource/audio-kernel
+     ../vendor/qcom/opensource/camera-kernel
+     ../vendor/qcom/opensource/video-driver
+     ../vendor/qcom/opensource/graphics-kernel
+     ../vendor/qcom/opensource/dataipa/drivers/platform/msm
+     ../vendor/qcom/opensource/datarmnet/core
+     ../vendor/qcom/opensource/datarmnet-ext/aps
+     ../vendor/qcom/opensource/datarmnet-ext/offload
+     ../vendor/qcom/opensource/datarmnet-ext/shs
+     ../vendor/qcom/opensource/datarmnet-ext/sch
+     ../vendor/qcom/opensource/datarmnet-ext/perf
+     ../vendor/qcom/opensource/datarmnet-ext/perf_tether
+     ../vendor/qcom/opensource/datarmnet-ext/wlan
+     ../vendor/qcom/opensource/wlan/platform
+     ../vendor/qcom/opensource/wlan/qcacld-3.0/.wlan
+     ../vendor/qcom/opensource/eva-kernel
+     ../vendor/qcom/opensource/bt-kernel"
+
 #3. build kernel
 env ${BUILD_OPTIONS[@]} "${GKI_BUILDSCRIPT}" sec ${TARGET_PRODUCT} || exit 1
 
