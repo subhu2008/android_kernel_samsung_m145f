@@ -41,7 +41,7 @@ KBUILD_OPTIONS += CONFIG_CNSS_GENL=m
 KBUILD_OPTIONS += CONFIG_CNSS_UTILS=m
 KBUILD_OPTIONS += CONFIG_WCNSS_MEM_PRE_ALLOC=m
 KBUILD_OPTIONS += $(WLAN_SELECT)
-MOD_SYMVER_BASE := $(abspath $(if $(O),$(O)/$(M),$(M))/..)
+MOD_SYMVER_BASE := $(abspath $(patsubst %/.wlan,%,$(if $(O),$(O)/$(M),$(M)))/..)
 KBUILD_OPTIONS += KBUILD_EXTRA_SYMBOLS=$(MOD_SYMVER_BASE)/platform/Module.symvers
 KBUILD_OPTIONS += $(KBUILD_EXTRA) # Extra config if any
 endif
