@@ -131,8 +131,8 @@ export EXT_MODULES="../vendor/qcom/opensource/mmrm-driver
      ../vendor/qcom/opensource/mm-drivers/hw_fence
      ../vendor/qcom/opensource/securemsm-kernel
      ../vendor/qcom/opensource/display-drivers/msm
-     ../vendor/qcom/opensource/touch-drivers
      ../vendor/qcom/opensource/audio-kernel
+     ../vendor/qcom/opensource/touch-drivers
      ../vendor/qcom/opensource/camera-kernel
      ../vendor/qcom/opensource/video-driver
      ../vendor/qcom/opensource/graphics-kernel

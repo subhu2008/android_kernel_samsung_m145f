@@ -7,6 +7,7 @@ KBUILD_OPTIONS += SEC_SAMSUNG_EXPERIENCE_PLATFORM_CATEGORY=$(SEC_SAMSUNG_EXPERIE
 M ?= $(shell pwd)
 MOD_SYMVER_BASE := $(abspath $(if $(O),$(O)/$(M),$(M))/..)
 KBUILD_EXTRA_SYMBOLS := $(MOD_SYMVER_BASE)/display-drivers/msm/Module.symvers
+KBUILD_EXTRA_SYMBOLS += $(MOD_SYMVER_BASE)/audio-kernel/Module.symvers
 export KBUILD_EXTRA_SYMBOLS
 
 all:
