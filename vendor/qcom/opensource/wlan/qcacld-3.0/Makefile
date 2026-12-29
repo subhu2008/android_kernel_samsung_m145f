@@ -25,12 +25,12 @@ KBUILD_OPTIONS := WLAN_ROOT=$(shell cd $(KERNEL_SRC); readlink -e $(M))
 endif
 
 # MODNAME should be qca_cld3_wlan for helium based platform
-WLAN_CHIPSET ?= qca_cld3
 ifeq (qca_cld3, $(WLAN_CHIPSET))
 KBUILD_OPTIONS += MODNAME?=$(WLAN_CHIPSET)_wlan
 else
 KBUILD_OPTIONS += MODNAME?=wlan
 endif
+KBUILD_OPTIONS += WLAN_CTRL_NAME?=wlan
 
 #By default build for CLD
 WLAN_SELECT := CONFIG_QCA_CLD_WLAN=m
@@ -52,6 +52,11 @@ all:
 
 modules_install:
 	$(MAKE) INSTALL_MOD_STRIP=1 M=$(M) -C $(KERNEL_SRC) modules_install
+	@if [ -n "$(INSTALL_MOD_PATH)" ]; then \
+		find "$(INSTALL_MOD_PATH)/lib/modules" -type f \
+			-path "*/$(or $(INSTALL_MOD_DIR),extra)/wlan.ko" \
+			-exec sh -c 'mv -f "$$1" "$${1%/*}/qca_cld3_wlan.ko"' _ {} \; ; \
+	fi
 
 clean:
 	$(MAKE) -C $(KERNEL_SRC) M=$(M) clean $(KBUILD_OPTIONS)
