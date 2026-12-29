@@ -48,7 +48,13 @@ jobs:
             python3 python3-pip rsync zip unzip \
             dwarves pahole device-tree-compiler \
             libncurses-dev busybox cpio \
-            libselinux1-dev openssl gawk p7zip-full git
+            libselinux1-dev openssl gawk p7zip-full git \
+            erofs-utils kmod xz-utils
+
+      - name: Install amg-cli
+        run: |
+          python3 -m pip install --user --break-system-packages amg-cli==0.5.0
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
 
       - name: Restore ccache
         uses: actions/cache/restore@v4
@@ -92,13 +98,27 @@ jobs:
             --jq 'sort_by(.createdAt) | reverse | .[1:] | .[].id' |
             xargs -r -n1 gh cache delete
 
-      - name: Generate SHA-256 checksum
-        run: sha256sum boot.img > SHA256SUM.txt
+      - name: Repack stock vendor_boot, vendor_dlkm and system_dlkm images
+        run: bash .github/scripts/repack-images.sh
 
-      - name: Attest boot.img
+      - name: Generate SHA-256 checksum
+        run: |
+          sha256sum \
+            boot.img \
+            dist/vendor_boot.img \
+            dist/vendor_dlkm.img \
+            dist/system_dlkm.img \
+            > SHA256SUM.txt
+          cat SHA256SUM.txt
+
+      - name: Attest build artifacts
         uses: actions/attest@v4
         with:
-          subject-path: ./boot.img
+          subject-path: |
+            boot.img
+            dist/vendor_boot.img
+            dist/vendor_dlkm.img
+            dist/system_dlkm.img
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -106,6 +126,9 @@ jobs:
           name: boot-M145F
           path: |
             boot.img
+            dist/vendor_boot.img
+            dist/vendor_dlkm.img
+            dist/system_dlkm.img
             SHA256SUM.txt
           if-no-files-found: error
           retention-days: 90
@@ -132,14 +155,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          assets=(
+            ./boot.img
+            ./dist/vendor_boot.img
+            ./dist/vendor_dlkm.img
+            ./dist/system_dlkm.img
+            ./SHA256SUM.txt
+          )
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists, updating assets and notes..."
-            gh release upload "$RELEASE_TAG" ./boot.img ./SHA256SUM.txt --clobber
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
             gh release edit "$RELEASE_TAG" --notes-file release-notes.md
           else
             gh release create "$RELEASE_TAG" \
-              ./boot.img \
-              ./SHA256SUM.txt \
+              "${assets[@]}" \
               --title "$RELEASE_TAG" \
               --notes-file release-notes.md \
               --target "$GITHUB_SHA"
