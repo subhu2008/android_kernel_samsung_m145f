@@ -22,6 +22,8 @@
 #   DIST_DIR                  build module dist dir
 #   REPACK_DIR                output directory (default: <repo>/dist)
 #   WORK_DIR                  keep/use an explicit work directory
+#   LKM_TOOLS_DIR             path to ravindu644/LKM_Tools (cloned if unset)
+#   LKM_TOOLS_REF             commit/branch for LKM_Tools clone
 #   AVB_KEY                   AVB signing key
 #   KEEP_WORK_DIR=1           do not delete WORK_DIR on exit
 
@@ -45,6 +47,16 @@ if [ ! -x "${AVBTOOL}" ]; then
 fi
 AVB_KEY="${AVB_KEY:-${WDIR}/kernel_platform/tools/mkbootimg/gki/testdata/testkey_rsa4096.pem}"
 PREBUILT_DIR="${PREBUILT_DIR:-${WDIR}/prebuilt}"
+LKM_TOOLS_URL="${LKM_TOOLS_URL:-https://github.com/ravindu644/LKM_Tools.git}"
+LKM_TOOLS_REF="${LKM_TOOLS_REF:-a27baca7ba68348608b397ea0a4a307f84ff5e0c}"
+LKM_TOOLS_DIR="${LKM_TOOLS_DIR:-}"
+LLVM_STRIP="${LLVM_STRIP:-}"
+if [ -z "${LLVM_STRIP}" ]; then
+    LLVM_STRIP="$(find "${WDIR}/kernel_platform/prebuilts/clang/host/linux-x86" -maxdepth 3 -type f -name llvm-strip 2>/dev/null | sort | tail -n1 || true)"
+fi
+if [ -z "${LLVM_STRIP}" ]; then
+    LLVM_STRIP="$(command -v llvm-strip || true)"
+fi
 
 # Resolve tools before touching PATH, so the host erofs-utils/kmod are used
 # instead of older copies bundled in the kernel prebuilt toolchain.
@@ -79,6 +91,10 @@ if ! command -v python3 >/dev/null 2>&1; then
     echo "ERROR: required tool not found in PATH: python3" >&2
     exit 1
 fi
+if [ -z "${LKM_TOOLS_DIR}" ] && ! command -v git >/dev/null 2>&1; then
+    echo "ERROR: required tool not found in PATH: git (needed to fetch LKM_Tools)" >&2
+    exit 1
+fi
 if [ -n "${STOCK_VENDOR_BOOT_URL:-}${STOCK_VENDOR_DLKM_URL:-}${STOCK_SYSTEM_DLKM_URL:-}" ] \
         && ! command -v curl >/dev/null 2>&1; then
     echo "ERROR: required tool not found in PATH: curl" >&2
@@ -101,6 +117,27 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+
+if [ -z "${LKM_TOOLS_DIR}" ]; then
+    LKM_TOOLS_DIR="${WORK_DIR}/LKM_Tools"
+    echo "[+] Cloning ravindu644/LKM_Tools (${LKM_TOOLS_REF})"
+    git clone --quiet "${LKM_TOOLS_URL}" "${LKM_TOOLS_DIR}"
+    git -C "${LKM_TOOLS_DIR}" checkout --quiet "${LKM_TOOLS_REF}"
+fi
+for script in 01.module_dep.sh 02.prepare_vendor_boot_modules.sh 03.prepare_vendor_dlkm.sh; do
+    if [ ! -f "${LKM_TOOLS_DIR}/${script}" ]; then
+        echo "ERROR: LKM_Tools script not found: ${LKM_TOOLS_DIR}/${script}" >&2
+        exit 1
+    fi
+done
+
+LKM_WORK="${WORK_DIR}/lkm"
+mkdir -p "${LKM_WORK}/vendor_boot" "${LKM_WORK}/vendor_dlkm"
+STAGING_DIR="${ANDROID_OUT}/staging"
+if [ ! -d "${STAGING_DIR}/lib/modules" ]; then
+    echo "ERROR: kernel module staging directory not found: ${STAGING_DIR}/lib/modules" >&2
+    exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # Stock images
@@ -241,31 +278,57 @@ if [ ! -d "${VENDOR_BOOT_RD}/lib/modules" ]; then
     exit 1
 fi
 
-python3 - "${VENDOR_BOOT_RD}" "${DIST_DIR}" <<'PY'
+echo "[+] Resolving vendor_boot modules with LKM_Tools"
+bash "${LKM_TOOLS_DIR}/01.module_dep.sh" \
+    "${VENDOR_BOOT_RD}/lib/modules/modules.dep" \
+    "${LKM_WORK}/vendor_boot"
+bash "${LKM_TOOLS_DIR}/02.prepare_vendor_boot_modules.sh" \
+    "${LKM_WORK}/vendor_boot/modules_list.txt" \
+    "${STAGING_DIR}" \
+    "${VENDOR_BOOT_RD}/lib/modules/modules.load" \
+    "${DIST_DIR}/System.map" \
+    "${LLVM_STRIP}" \
+    "${LKM_WORK}/vendor_boot_out"
+
+if [ -s "${LKM_WORK}/vendor_boot_out/missing_modules.txt" ]; then
+    echo "[!] Warning: missing vendor_boot modules:" >&2
+    sed 's/^/    - /' "${LKM_WORK}/vendor_boot_out/missing_modules.txt" >&2
+fi
+
+python3 - "${VENDOR_BOOT_RD}" "${LKM_WORK}/vendor_boot_out" <<'PY'
 import os
+import re
 import shutil
 import sys
 
-rd, dist = sys.argv[1:3]
+rd, resolved = sys.argv[1:3]
 moddir = os.path.join(rd, "lib", "modules")
-modules = sorted(f for f in os.listdir(moddir) if f.endswith(".ko"))
-if not modules:
-    raise SystemExit("ERROR: stock vendor_boot has no .ko modules")
-for name in modules:
-    src = os.path.join(dist, name)
-    if not os.path.isfile(src):
-        raise SystemExit(f"ERROR: built module missing from dist: {name}")
-    shutil.copyfile(src, os.path.join(moddir, name))
 
-load_src = os.path.join(dist, "modules.load")
-if not os.path.isfile(load_src):
-    raise SystemExit("ERROR: dist/modules.load missing")
-shutil.copyfile(load_src, os.path.join(moddir, "modules.load"))
+for name in os.listdir(moddir):
+    if name.endswith(".ko"):
+        os.remove(os.path.join(moddir, name))
+
+modules = sorted(f for f in os.listdir(resolved) if f.endswith(".ko"))
+if not modules:
+    raise SystemExit("ERROR: LKM_Tools produced no vendor_boot .ko modules")
+for name in modules:
+    shutil.copyfile(os.path.join(resolved, name), os.path.join(moddir, name))
+
+src_dep = os.path.join(resolved, "modules.dep")
+with open(src_dep, "r", encoding="utf-8") as f:
+    lines = [line.strip() for line in f if line.strip()]
+prefixed = [re.sub(r"[^\s:]+\.ko", lambda m: "/lib/modules/" + os.path.basename(m.group(0)), line) for line in lines]
+with open(os.path.join(moddir, "modules.dep"), "w", encoding="utf-8") as f:
+    f.write("\n".join(prefixed) + "\n")
+
+for name in ("modules.load", "modules.alias", "modules.softdep"):
+    src = os.path.join(resolved, name)
+    if os.path.isfile(src):
+        shutil.copyfile(src, os.path.join(moddir, name))
 
 fstab = os.path.join(rd, "fstab.default")
 if not os.path.isfile(fstab):
     raise SystemExit("ERROR: stock fstab.default missing")
-import re
 with open(fstab, "r", encoding="utf-8") as f:
     lines = f.readlines()
 out_lines = []
@@ -293,45 +356,6 @@ with open(fstab, "w", encoding="utf-8") as f:
 print(f"    vendor_boot ramdisk modules: {len(modules)}")
 PY
 
-# Generate modules.dep/alias/softdep for the flat vendor_boot ramdisk layout.
-DEPMOD_WORK="${WORK_DIR}/depmod-vendor_boot"
-rm -rf "${DEPMOD_WORK}"
-mkdir -p "${DEPMOD_WORK}/lib/modules/${KERNEL_VERSION}"
-for ko in "${VENDOR_BOOT_RD}"/lib/modules/*.ko; do
-    ln "${ko}" "${DEPMOD_WORK}/lib/modules/${KERNEL_VERSION}/$(basename "${ko}")"
-done
-# modules.order makes depmod output deterministic regardless of directory
-# readdir order across filesystems/runners.
-(
-    cd "${DEPMOD_WORK}/lib/modules/${KERNEL_VERSION}"
-    printf '%s\n' *.ko | LC_ALL=C sort > modules.order
-)
-if ! "${DEPMOD_BIN}" -b "${DEPMOD_WORK}" -F "${DIST_DIR}/System.map" -a "${KERNEL_VERSION}" \
-        >"${DEPMOD_WORK}/depmod.out" 2>"${DEPMOD_WORK}/depmod.err"; then
-    cat "${DEPMOD_WORK}/depmod.err" >&2
-    exit 1
-fi
-
-python3 - "${DEPMOD_WORK}/lib/modules/${KERNEL_VERSION}" "${VENDOR_BOOT_RD}/lib/modules" <<'PY'
-import os
-import re
-import shutil
-import sys
-
-depdir, target = sys.argv[1:3]
-src_dep = os.path.join(depdir, "modules.dep")
-with open(src_dep, "r", encoding="utf-8") as f:
-    lines = [line.strip() for line in f if line.strip()]
-prefixed = []
-for line in lines:
-    prefixed.append(re.sub(r"[^\s:]+\.ko", lambda m: "/lib/modules/" + m.group(0), line))
-with open(os.path.join(target, "modules.dep"), "w", encoding="utf-8") as f:
-    f.write("\n".join(prefixed) + "\n")
-
-for name in ("modules.alias", "modules.softdep"):
-    shutil.copyfile(os.path.join(depdir, name), os.path.join(target, name))
-PY
-
 "${AMG_BIN}" pack "${VENDOR_BOOT_WORK}/out" -o "${REPACK_DIR}/vendor_boot.img" --key "${AVB_KEY}"
 "${AMG_BIN}" avb verify "${REPACK_DIR}/vendor_boot.img" --key "${AVB_KEY}"
 
@@ -344,12 +368,32 @@ VENDOR_DLKM_ROOT="${WORK_DIR}/vendor_dlkm-root"
 mkdir -p "${VENDOR_DLKM_ROOT}"
 "${SUDO[@]}" "${FSCK_EROFS}" --extract="${VENDOR_DLKM_ROOT}" --preserve --xattrs "${STOCK_VENDOR_DLKM}" >/dev/null
 
-"${SUDO[@]}" python3 - "${VENDOR_DLKM_ROOT}" "${DIST_DIR}" "${VENDOR_STAGE}" <<'PY'
+echo "[+] Resolving vendor_dlkm modules with LKM_Tools"
+bash "${LKM_TOOLS_DIR}/01.module_dep.sh" \
+    "${VENDOR_DLKM_ROOT}/lib/modules/modules.dep" \
+    "${LKM_WORK}/vendor_dlkm"
+bash "${LKM_TOOLS_DIR}/03.prepare_vendor_dlkm.sh" \
+    "${LKM_WORK}/vendor_dlkm/modules_list.txt" \
+    "${STAGING_DIR}" \
+    "${VENDOR_DLKM_ROOT}/lib/modules/modules.load" \
+    "${DIST_DIR}/System.map" \
+    "${LLVM_STRIP}" \
+    "${LKM_WORK}/vendor_dlkm_out" \
+    "${LKM_WORK}/vendor_boot/modules_list.txt" \
+    ""
+
+if [ -s "${LKM_WORK}/vendor_dlkm_out/missing_modules.txt" ]; then
+    echo "[!] Warning: missing vendor_dlkm modules:" >&2
+    sed 's/^/    - /' "${LKM_WORK}/vendor_dlkm_out/missing_modules.txt" >&2
+fi
+
+"${SUDO[@]}" python3 - "${VENDOR_DLKM_ROOT}" "${DIST_DIR}" "${LKM_WORK}/vendor_dlkm_out" <<'PY'
 import os
+import re
 import shutil
 import sys
 
-root, dist, stage = sys.argv[1:4]
+root, dist, resolved = sys.argv[1:4]
 ts = 1640995200
 moddir = os.path.join(root, "lib", "modules")
 
@@ -381,53 +425,37 @@ def write_meta(name, data, label=label_meta):
     apply_meta(path, label)
 
 
-selected = []
-with open(os.path.join(dist, "vendor_dlkm.modules.load"), "r", encoding="utf-8") as f:
-    for line in f:
-        line = line.strip()
-        if line:
-            selected.append(os.path.basename(line))
-if not selected or len(selected) != len(set(selected)):
-    raise SystemExit("ERROR: invalid vendor_dlkm.modules.load list")
+selected = sorted(f for f in os.listdir(resolved) if f.endswith(".ko"))
+if not selected:
+    raise SystemExit("ERROR: LKM_Tools produced no vendor_dlkm .ko modules")
 
 for name in existing_kos:
     os.remove(os.path.join(moddir, name))
 
 for name in selected:
-    src = os.path.join(dist, name)
-    if not os.path.isfile(src):
-        raise SystemExit(f"ERROR: vendor_dlkm module missing from dist: {name}")
     dst = os.path.join(moddir, name)
-    shutil.copyfile(src, dst)
+    shutil.copyfile(os.path.join(resolved, name), dst)
     apply_meta(dst, label_ko)
 
-with open(os.path.join(stage, "modules.load"), "r", encoding="utf-8") as f:
+with open(os.path.join(resolved, "modules.load"), "r", encoding="utf-8") as f:
     load_lines = [os.path.basename(line.strip()) for line in f if line.strip()]
 write_meta("modules.load", ("\n".join(load_lines) + "\n").encode())
 
 prefix = "/vendor/lib/modules/"
 dep_lines = []
-with open(os.path.join(stage, "modules.dep"), "r", encoding="utf-8") as f:
+with open(os.path.join(resolved, "modules.dep"), "r", encoding="utf-8") as f:
     for raw in f:
         line = raw.strip()
         if not line:
             continue
-        key, _, deps = line.partition(":")
-        key = prefix + os.path.basename(key.strip())
-        deps_out = [prefix + os.path.basename(dep) for dep in deps.split()]
-        dep_lines.append(key + ":" + ((" " + " ".join(deps_out)) if deps_out else ""))
+        dep_lines.append(re.sub(r"[^\s:]+\.ko", lambda m: prefix + os.path.basename(m.group(0)), line))
 write_meta("modules.dep", ("\n".join(dep_lines) + "\n").encode())
 
-for src_name, dst_name in (
-    ("modules.alias", "modules.alias"),
-    ("modules.softdep", "modules.softdep"),
-    ("modules.blocklist", "modules.blocklist"),
-):
-    src = os.path.join(stage, src_name)
-    if not os.path.isfile(src):
-        raise SystemExit(f"ERROR: missing staging metadata: {src}")
-    with open(src, "rb") as f:
-        write_meta(dst_name, f.read())
+for name in ("modules.alias", "modules.softdep"):
+    src = os.path.join(resolved, name)
+    if os.path.isfile(src):
+        with open(src, "rb") as f:
+            write_meta(name, f.read())
 
 system_blocklist = os.path.join(dist, "system_dlkm.modules.blocklist")
 if not os.path.isfile(system_blocklist):
