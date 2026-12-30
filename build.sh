@@ -34,9 +34,16 @@ if [ "$USE_CCACHE" = "1" ]; then
     echo -e "[+] ccache enabled (dir: ${CCACHE_DIR}, max: ${CCACHE_MAXSIZE})\n"
 fi
 
-rm -rf "${WDIR}/dist" \
-    && rm -rf "${WDIR}/out" \
-    && mkdir -p "${WDIR}/dist"
+export KEEP_OUT_DIR="${KEEP_OUT_DIR:-0}"
+export USE_DYNAMIC_MTIME="${USE_DYNAMIC_MTIME:-0}"
+export DYNAMIC_MTIME_SCRIPT="${DYNAMIC_MTIME_SCRIPT:-${WDIR}/.github/scripts/dynamic_mtime.sh}"
+export DYNAMIC_CACHE_DIR="${DYNAMIC_CACHE_DIR:-${WDIR}/out/dynamic_cache}"
+
+rm -rf "${WDIR}/dist" && mkdir -p "${WDIR}/dist"
+if [ "$KEEP_OUT_DIR" != "1" ]; then
+    rm -rf "${WDIR}/out"
+fi
+mkdir -p "${WDIR}/out"
 
 # Download and install Toolchain
 if [ ! -d "${WDIR}/kernel_platform/prebuilts" ]; then
@@ -50,6 +57,14 @@ if [ ! -d "${WDIR}/kernel_platform/prebuilts" ]; then
 fi
 
 echo -e "[+] Toolchain installed...\n"
+
+if [ "$USE_DYNAMIC_MTIME" = "1" ] && [ -x "$DYNAMIC_MTIME_SCRIPT" ]; then
+    echo -e "[+] Tracking source mtimes before external setup scripts...\n"
+    mkdir -p "$DYNAMIC_CACHE_DIR"
+    "$DYNAMIC_MTIME_SCRIPT" -t -d "${WDIR}/kernel_platform/common" -k gki-kernel || exit 1
+    "$DYNAMIC_MTIME_SCRIPT" -t -d "${WDIR}/kernel_platform/msm-kernel" -k msm-kernel || exit 1
+    "$DYNAMIC_MTIME_SCRIPT" -t -d "${WDIR}/vendor" -k vendor || exit 1
+fi
 
 # Integrate BakaSU (Formerly Resukisu)
 cd kernel_platform/common
@@ -151,6 +166,13 @@ export EXT_MODULES="../vendor/qcom/opensource/mmrm-driver
      ../vendor/qcom/opensource/bt-kernel"
 
 #3. build kernel
+if [ "$USE_DYNAMIC_MTIME" = "1" ] && [ -x "$DYNAMIC_MTIME_SCRIPT" ]; then
+    echo -e "[+] Updating source mtimes via dynamic_mtime.sh...\n"
+    "$DYNAMIC_MTIME_SCRIPT" -u -d "${WDIR}/kernel_platform/common" -k gki-kernel || exit 1
+    "$DYNAMIC_MTIME_SCRIPT" -u -d "${WDIR}/kernel_platform/msm-kernel" -k msm-kernel || exit 1
+    "$DYNAMIC_MTIME_SCRIPT" -u -d "${WDIR}/vendor" -k vendor || exit 1
+fi
+
 env ${BUILD_OPTIONS[@]} "${GKI_BUILDSCRIPT}" sec ${TARGET_PRODUCT} || exit 1
 
 #4. copy kernel image and boot.img to dist directory

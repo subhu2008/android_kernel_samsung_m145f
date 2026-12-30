@@ -33,6 +33,9 @@ jobs:
       CCACHE_MAXSIZE: 4G
       CCACHE_COMPRESS: "true"
       CCACHE_COMPRESSLEVEL: "6"
+      KEEP_OUT_DIR: "1"
+      USE_DYNAMIC_MTIME: "1"
+      DYNAMIC_CACHE_DIR: ${{ github.workspace }}/out/dynamic_cache
 
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +75,15 @@ jobs:
         with:
           path: kernel_platform/prebuilts
           key: qcom-5.15-toolchain-${{ runner.os }}-${{ runner.arch }}-v1
+
+      - name: Restore out/ build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: out-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            out-${{ runner.os }}-${{ github.ref_name }}-
+            out-${{ runner.os }}-
 
       - name: Configure Git identity
         run: |
@@ -117,6 +129,35 @@ jobs:
 
       - name: Repack stock vendor_boot, vendor_dlkm and system_dlkm images
         run: bash .github/scripts/repack-images.sh
+
+      - name: Prune ephemeral outputs from out/ before caching
+        if: success()
+        run: |
+          rm -rf \
+            out/msm-sm6225-sm6225-gki/dist \
+            out/msm-sm6225-sm6225-gki/staging \
+            out/msm-sm6225-sm6225-gki/gki_kernel/dist \
+            out/msm-sm6225-sm6225-gki/gki_kernel/staging
+          du -sh out || true
+
+      - name: Save out/ build cache
+        if: success()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: out
+          key: out-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+
+      - name: Prune old out/ cache entries
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prefix="out-${RUNNER_OS}-${{ github.ref_name }}-"
+          gh cache list --key "$prefix" --limit 100 --json id,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[1:] | .[].id' |
+            xargs -r -n1 gh cache delete
 
       - name: Generate SHA-256 checksum
         run: |
