@@ -135,6 +135,7 @@ jobs:
         run: |
           rm -rf \
             out/msm-sm6225-sm6225-gki/dist \
+            out/msm-sm6225-sm6225-gki/host \
             out/msm-sm6225-sm6225-gki/staging \
             out/msm-sm6225-sm6225-gki/gki_kernel/dist \
             out/msm-sm6225-sm6225-gki/gki_kernel/staging

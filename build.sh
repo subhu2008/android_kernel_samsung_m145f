@@ -42,6 +42,10 @@ export DYNAMIC_CACHE_DIR="${DYNAMIC_CACHE_DIR:-${WDIR}/out/dynamic_cache}"
 rm -rf "${WDIR}/dist" && mkdir -p "${WDIR}/dist"
 if [ "$KEEP_OUT_DIR" != "1" ]; then
     rm -rf "${WDIR}/out"
+else
+    # Host binaries copied from prebuilts may be read-only (0555), which makes
+    # copy_dist_bins fail with "Permission denied" when overwriting from cache.
+    rm -rf "${WDIR}/out/msm-sm6225-sm6225-gki/host"
 fi
 mkdir -p "${WDIR}/out"
 
@@ -140,30 +144,8 @@ export BUILD_OPTIONS=(
     LTO="thin"
 )
 
-# Wrap up external modules under EXT_MODULES
-export EXT_MODULES="../vendor/qcom/opensource/mmrm-driver
-     ../vendor/qcom/opensource/mm-drivers/msm_ext_display
-     ../vendor/qcom/opensource/mm-drivers/sync_fence
-     ../vendor/qcom/opensource/mm-drivers/hw_fence
-     ../vendor/qcom/opensource/securemsm-kernel
-     ../vendor/qcom/opensource/display-drivers/msm
-     ../vendor/qcom/opensource/audio-kernel
-     ../vendor/qcom/opensource/touch-drivers
-     ../vendor/qcom/opensource/camera-kernel
-     ../vendor/qcom/opensource/video-driver
-     ../vendor/qcom/opensource/graphics-kernel
-     ../vendor/qcom/opensource/dataipa/drivers/platform/msm
-     ../vendor/qcom/opensource/datarmnet/core
-     ../vendor/qcom/opensource/datarmnet-ext/aps
-     ../vendor/qcom/opensource/datarmnet-ext/offload
-     ../vendor/qcom/opensource/datarmnet-ext/shs
-     ../vendor/qcom/opensource/datarmnet-ext/sch
-     ../vendor/qcom/opensource/datarmnet-ext/perf
-     ../vendor/qcom/opensource/datarmnet-ext/perf_tether
-     ../vendor/qcom/opensource/datarmnet-ext/wlan
-     ../vendor/qcom/opensource/wlan/platform
-     ../vendor/qcom/opensource/wlan/qcacld-3.0/.wlan
-     ../vendor/qcom/opensource/bt-kernel"
+# Build external modules in parallel using Make jobserver + dependency graph
+export EXT_MODULES_MAKEFILE="${WDIR}/ext_modules.mk"
 
 #3. build kernel
 if [ "$USE_DYNAMIC_MTIME" = "1" ] && [ -x "$DYNAMIC_MTIME_SCRIPT" ]; then
