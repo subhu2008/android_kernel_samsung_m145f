@@ -29,6 +29,7 @@ jobs:
     env:
       USE_CCACHE: "1"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_DEPEND: "true"
       CCACHE_MAXSIZE: 4G
       CCACHE_COMPRESS: "true"
       CCACHE_COMPRESSLEVEL: "6"
@@ -37,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-          fetch-depth: 0
+          fetch-depth: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.create_release)) && '0' || '1' }}
 
       - name: Install dependencies
         run: |
@@ -57,6 +58,7 @@ jobs:
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
 
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@v4
         with:
           path: .ccache
@@ -64,6 +66,12 @@ jobs:
           restore-keys: |
             ccache-${{ runner.os }}-${{ github.ref_name }}-
             ccache-${{ runner.os }}-
+
+      - name: Cache QCOM 5.15 toolchain
+        uses: actions/cache@v4
+        with:
+          path: kernel_platform/prebuilts
+          key: qcom-5.15-toolchain-${{ runner.os }}-${{ runner.arch }}-v1
 
       - name: Configure Git identity
         run: |
@@ -76,11 +84,20 @@ jobs:
           ./build.sh
 
       - name: Show ccache statistics
+        id: ccache-stats
         if: always()
-        run: ccache --show-stats || true
+        run: |
+          stats="$(ccache --show-stats 2>&1 || true)"
+          echo "$stats"
+          misses="$(printf '%s\n' "$stats" | awk '/^[[:space:]]*Misses:/ {print $2; exit}')"
+          if [ -n "$misses" ] && [ "$misses" -eq 0 ] 2>/dev/null; then
+            echo "has_misses=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_misses=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Save ccache
-        if: always()
+        if: always() && (steps.ccache-stats.outputs.has_misses == 'true' || steps.restore-ccache.outputs.cache-matched-key == '')
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -88,7 +105,7 @@ jobs:
           key: ccache-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
 
       - name: Prune old ccache entries
-        if: always()
+        if: always() && (steps.ccache-stats.outputs.has_misses == 'true' || steps.restore-ccache.outputs.cache-matched-key == '')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

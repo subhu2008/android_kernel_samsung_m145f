@@ -17,6 +17,7 @@ if [ "$USE_CCACHE" = "1" ]; then
 
     export CCACHE_DIR="${CCACHE_DIR:-${WDIR}/.ccache}"
     export CCACHE_BASEDIR="${CCACHE_BASEDIR:-${WDIR}}"
+    export CCACHE_DEPEND="${CCACHE_DEPEND:-true}"
     export CCACHE_COMPILERCHECK="${CCACHE_COMPILERCHECK:-content}"
     export CCACHE_SLOPPINESS="${CCACHE_SLOPPINESS:-time_macros}"
     export CCACHE_COMPRESS="${CCACHE_COMPRESS:-true}"
