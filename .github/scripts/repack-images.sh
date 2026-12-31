@@ -532,18 +532,37 @@ os.makedirs(newdir, mode=0o755, exist_ok=True)
 apply_meta(newdir, True, label)
 
 file_count = 0
+skipped_kheaders = False
 for dirpath, dirnames, filenames in os.walk(stage):
     rel = os.path.relpath(dirpath, stage)
     target_dir = newdir if rel == "." else os.path.join(newdir, rel)
+    kept = [n for n in sorted(filenames) if n != "kheaders.ko"]
+    if len(kept) != len(filenames):
+        skipped_kheaders = True
+    if not kept and rel != "." and not dirnames:
+        continue
     if rel != ".":
         os.makedirs(target_dir, exist_ok=True)
         apply_meta(target_dir, True, label)
-    for name in sorted(filenames):
+    for name in kept:
         src = os.path.join(dirpath, name)
         dst = os.path.join(target_dir, name)
         shutil.copyfile(src, dst)
+        if name in ("modules.load", "modules.order"):
+            with open(dst, "r", encoding="utf-8", errors="ignore") as f:
+                lines = [ln for ln in f if "kheaders.ko" not in ln]
+            with open(dst, "w", encoding="utf-8") as f:
+                f.writelines(lines)
         apply_meta(dst, False, label)
         file_count += 1
+
+if skipped_kheaders:
+    import subprocess
+    subprocess.run(["depmod", "-b", root, version], check=True)
+    for dirpath, dirnames, filenames in os.walk(newdir):
+        for name in filenames:
+            apply_meta(os.path.join(dirpath, name), False, label)
+    print("    excluded kheaders.ko from system_dlkm to fit 348160-byte partition")
 
 for dirpath, dirnames, filenames in os.walk(root):
     for name in dirnames + filenames:
