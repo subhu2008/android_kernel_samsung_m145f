@@ -94,11 +94,11 @@ build-vendor/qcom/opensource/mmrm-driver:
 		KBUILD_EXTRA_SYMBOLS=""
 
 build-vendor/qcom/opensource/audio-kernel:
+	@rm -rf "$(O)/../../vendor/qcom/opensource/audio-kernel"
 	@mkdir -p "$(O)/../../vendor/qcom/opensource/audio-kernel"
 	$(MAKE) -C "../vendor/qcom/opensource/audio-kernel" \
 		M="../../vendor/qcom/opensource/audio-kernel" \
-		KERNEL_SRC="$(KERNEL_SRC)" O="$(O)" \
-		V=1
+		KERNEL_SRC="$(KERNEL_SRC)" O="$(O)"
 
 $(filter-out build-vendor/qcom/opensource/mmrm-driver build-vendor/qcom/opensource/audio-kernel,$(BUILD_TARGETS)): build-%:
 	@mkdir -p "$(O)/../../$*"
