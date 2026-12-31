@@ -99,5 +99,3 @@ endif
 obj-$(CONFIG_SND_SOC_CC) += cc_dlkm.o
 cc_dlkm-y := $(CC_OBJS)
 
-# inject some build related information
-DEFINES += -DBUILD_TIMESTAMP=\"$(shell date -u +'%Y-%m-%dT%H:%M:%SZ')\"
