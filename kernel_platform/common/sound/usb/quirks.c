@@ -592,6 +592,9 @@ static int snd_usb_extigy_boot_quirk(struct usb_device *dev, struct usb_interfac
 {
 	struct usb_host_config *config = dev->actconfig;
 	struct usb_device_descriptor *new_device_descriptor = NULL;
+	int err;
+
+	if (le16_to_cpu(get_cfg_desc(config)->wTotalLength) == EXTIGY_FIRMWARE_SIZE_OLD ||
 	    le16_to_cpu(get_cfg_desc(config)->wTotalLength) == EXTIGY_FIRMWARE_SIZE_NEW) {
 		dev_dbg(&dev->dev, "sending Extigy boot sequence...\n");
 		/* Send message to force it to reconnect with full interface. */
@@ -945,6 +948,8 @@ static int snd_usb_mbox2_boot_quirk(struct usb_device *dev)
 {
 	struct usb_host_config *config = dev->actconfig;
 	struct usb_device_descriptor *new_device_descriptor = NULL;
+	int err;
+	u8 bootresponse[0x12];
 	int fwsize;
 	int count;
 
