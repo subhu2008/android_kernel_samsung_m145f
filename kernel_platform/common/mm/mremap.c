@@ -282,25 +282,6 @@ static bool move_normal_pmd(struct vm_area_struct *vma, unsigned long old_addr,
 	if (IS_ENABLED(CONFIG_SPECULATIVE_PAGE_FAULT) && old_pte_ptl != old_ptl)
 		spin_lock(old_pte_ptl);
 
-
-	/*
-	 * If SPF is enabled, take the ptl lock on the source page table
-	 * page, to prevent the entire pmd from being moved under a
-	 * concurrent SPF.
-	 *
-	 * There is no need to take the destination ptl lock since, mremap
-	 * has already created a hole at the destination and freed the
-	 * corresponding page tables in the process.
-	 *
-	 * NOTE: If USE_SPLIT_PTE_PTLOCKS is false, then the old_ptl, new_ptl,
-	 * and the old_pte_ptl; are all the same lock (mm->page_table_lock).
-	 * Check that the locks are different to avoid a deadlock.
-	 */
-	old_pte_ptl = pte_lockptr(mm, old_pmd);
-	if (IS_ENABLED(CONFIG_SPECULATIVE_PAGE_FAULT) && old_pte_ptl != old_ptl)
-		spin_lock(old_pte_ptl);
-
-
 	/* Clear the pmd */
 	pmd = *old_pmd;
 	pmd_clear(old_pmd);
