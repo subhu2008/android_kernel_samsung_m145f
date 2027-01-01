@@ -30,7 +30,7 @@ jobs:
       USE_CCACHE: "1"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_DEPEND: "true"
-      CCACHE_MAXSIZE: 4G
+      CCACHE_MAXSIZE: 6G
       CCACHE_COMPRESS: "true"
       CCACHE_COMPRESSLEVEL: "6"
       KEEP_OUT_DIR: "1"
