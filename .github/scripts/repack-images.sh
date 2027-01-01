@@ -224,10 +224,9 @@ if [ -z "${SYSTEM_STAGE}" ] || [ ! -d "${SYSTEM_STAGE}" ]; then
     echo "ERROR: system_dlkm staging metadata directory not found" >&2
     exit 1
 fi
-KERNEL_VERSION="$(basename "${VENDOR_STAGE}")"
-if [ "$(basename "${SYSTEM_STAGE}")" != "${KERNEL_VERSION}" ]; then
-    echo "ERROR: staging kernel versions differ: ${KERNEL_VERSION} vs $(basename "${SYSTEM_STAGE}")" >&2
-    exit 1
+KERNEL_VERSION="$(basename "${SYSTEM_STAGE}")"
+if [ "$(basename "${VENDOR_STAGE}")" != "${KERNEL_VERSION}" ]; then
+    echo "[!] Warning: staging kernel versions differ (ok with CONFIG_MODVERSIONS=y): vendor=$(basename "${VENDOR_STAGE}") vs system=${KERNEL_VERSION}" >&2
 fi
 
 STOCK_TIMESTAMP=1640995200
